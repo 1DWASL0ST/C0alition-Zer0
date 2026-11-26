@@ -34,4 +34,7 @@ dependencies {
     implementation("org.jetbrains.exposed:exposed-dao:0.53.0")
     implementation("org.postgresql:postgresql:42.7.3")
     implementation("org.mindrot:jbcrypt:0.4")
+    implementation("io.ktor:ktor-server-auth:2.1.0")
+    implementation("io.ktor:ktor-server-auth-jwt:2.1.0")
+    implementation("com.auth0:java-jwt:4.4.0")
 }

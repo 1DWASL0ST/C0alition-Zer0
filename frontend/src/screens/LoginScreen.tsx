@@ -1,9 +1,10 @@
-import React, { useEffect, useRef } from 'react';
-import { View, Text, TextInput, TouchableOpacity, Image } from 'react-native';
+import React, { useEffect, useRef,useState } from 'react';
+import { View, Text, TextInput, TouchableOpacity, Image, Alert, ActivityIndicator } from 'react-native';
 import Animated, { useSharedValue, useAnimatedStyle, withRepeat, withTiming, Easing } from 'react-native-reanimated';
 import Sound from 'react-native-sound';
 import { globalStyles as styles, BG_WIDTH, BG_HEIGHT, SCREEN_WIDTH, SCREEN_HEIGHT } from '../theme/globalStyles';
-import { loginStyles } from '../theme/loginStyles'; // <-- Импорт стилей
+import { loginStyles } from '../theme/loginStyles';
+import { loginUser } from '../api/client';
 
 interface LoginScreenProps {
   navigation: any;
@@ -13,6 +14,9 @@ export default function LoginScreen({ navigation }: LoginScreenProps) {
   const translateX = useSharedValue(0);
   const translateY = useSharedValue(0);
   const clickSound = useRef<Sound | null>(null);
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
     translateX.value = withRepeat(
@@ -37,9 +41,34 @@ export default function LoginScreen({ navigation }: LoginScreenProps) {
     transform: [{ translateX: translateX.value }, { translateY: translateY.value }],
   }));
 
-  const handleLogin = () => {
+  const handleLogin = async () => {
+    // 1. Играем звук клика
     clickSound.current?.play();
-    console.log('Отправка логина...');
+
+    // 2. Проверяем, что поля заполнены
+    if (!username || !password) {
+      Alert.alert('Ошибка', 'Заполните логин и пароль');
+      return;
+    }
+
+    // 3. Включаем индикатор загрузки
+    setIsLoading(true);
+
+    try {
+      // 4. Отправляем запрос на бэкенд (функция из api/client.ts)
+      const user = await loginUser(username, password);
+      console.log('Успешный вход:', user);
+
+      // 5. Переходим в главное меню (экран логина удаляется из стека)
+      navigation.replace('Menu');
+
+    } catch (error: any) {
+      // 6. Если ошибка (неверный пароль, нет сети и т.д.) — показываем Alert
+      Alert.alert('Ошибка входа', error.message);
+    } finally {
+      // 7. Выключаем индикатор загрузки в любом случае
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -68,6 +97,9 @@ export default function LoginScreen({ navigation }: LoginScreenProps) {
               placeholder="Username"
               placeholderTextColor="#aaa"
               autoCapitalize="none"
+              value={username}
+              onChangeText={setUsername}
+              editable={!isLoading}
             />
           </View>
 
@@ -78,11 +110,23 @@ export default function LoginScreen({ navigation }: LoginScreenProps) {
               placeholder="Password"
               placeholderTextColor="#aaa"
               secureTextEntry
+              value={password}
+              onChangeText={setPassword}
+              editable={!isLoading}
+
             />
           </View>
 
-          <TouchableOpacity style={loginStyles.button} onPress={handleLogin}>
-            <Text style={loginStyles.buttonText}>Войти</Text>
+          <TouchableOpacity
+            style={[loginStyles.button, isLoading && { opacity: 0.7 }]}
+            onPress={handleLogin}
+            disabled={isLoading} // Блокируем кнопку, пока идет запрос
+          >
+            {isLoading ? (
+              <ActivityIndicator color="#fff" /> // Крутилка
+            ) : (
+              <Text style={loginStyles.buttonText}>Войти</Text>
+            )}
           </TouchableOpacity>
         </View>
       </View>

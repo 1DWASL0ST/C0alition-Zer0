@@ -19,5 +19,6 @@ data class UserResponse(
     val id: Int,
     val email: String,
     val username: String,
-    val role: String
+    val role: String,
+    val token: String? = null
 )

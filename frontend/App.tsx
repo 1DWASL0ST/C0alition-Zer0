@@ -6,6 +6,9 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Orientation from 'react-native-orientation-locker'; // Для возврата портретного режима
 import MenuScreen from './src/screens/MenuScreen';
 import LoginScreen from './src/screens/LoginScreen';
+import SettingsScreen from './src/screens/SettingsScreen';
+import { SettingsProvider } from './src/context/SettingsContext';
+import FriendsScreen from './src/screens/FriendsScreen';
 
 // --- ВРЕМЕННЫЙ ЭКРАН-ЗАГЛУШКА ---
 // Он нужен, чтобы приложение не падало при переходе на несуществующие пока экраны
@@ -34,29 +37,39 @@ const Stack = createNativeStackNavigator();
 export default function App() {
   return (
     <SafeAreaProvider>
-      <NavigationContainer>
-        <Stack.Navigator
-          screenOptions={{
-            headerShown: false, // Убираем верхнюю шапку навигации
-            animation: 'fade'   // Плавный переход между экранами
-          }}
-        >
-          {/* Главное меню */}
-          <Stack.Screen name="Menu" component={MenuScreen} />
+        <SettingsProvider>
+          <NavigationContainer>
+            <Stack.Navigator
+              screenOptions={{
+                headerShown: false, // Убираем верхнюю шапку навигации
+                animation: 'fade'   // Плавный переход между экранами
+              }}
+            >
+              {/* Главное меню */}
+              <Stack.Screen name="Menu" component={MenuScreen} />
 
-          {/* Экраны, на которые ведут кнопки меню (пока заглушки) */}
-          <Stack.Screen name="Play" component={PlaceholderScreen} />
-          <Stack.Screen name="Friends" component={PlaceholderScreen} />
-          <Stack.Screen name="DeckEditor" component={PlaceholderScreen} />
-          <Stack.Screen name="Settings" component={PlaceholderScreen} />
-          <Stack.Screen
-                     name="Login"
-                     component={LoginScreen}
-                     options={{animation: 'slide_from_right',}}
-          />
+              {/* Экраны, на которые ведут кнопки меню (пока заглушки) */}
+              <Stack.Screen name="Play" component={PlaceholderScreen} />
+              <Stack.Screen
+                            name="Friends"
+                            component={FriendsScreen}
+                            options={{animation: 'slide_from_right',}}
+              />
+              <Stack.Screen name="DeckEditor" component={PlaceholderScreen} />
+              <Stack.Screen
+                            name="Settings"
+                            component={SettingsScreen}
+                            options={{animation: 'slide_from_right',}}
+              />
+              <Stack.Screen
+                         name="Login"
+                         component={LoginScreen}
+                         options={{animation: 'slide_from_right',}}
+              />
 
-        </Stack.Navigator>
-      </NavigationContainer>
+            </Stack.Navigator>
+          </NavigationContainer>
+        </SettingsProvider>
     </SafeAreaProvider>
   );
 }

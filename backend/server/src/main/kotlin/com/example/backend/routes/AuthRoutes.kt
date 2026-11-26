@@ -12,14 +12,16 @@ import org.jetbrains.exposed.sql.or
 import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.transactions.transaction
 import org.mindrot.jbcrypt.BCrypt
-
-fun Route.authRoutes() {
+import io.ktor.server.request.*
+import io.ktor.server.response.*
+import io.ktor.server.routing.*
+import com.example.backend.services.JwtService
+fun Route.authRoutes(jwtService: JwtService) {
 
     // 1. РЕГИСТРАЦИЯ
     post("/api/register") {
         val request = call.receive<RegisterRequest>()
 
-        // Простая валидация
         if (request.password.length < 6) {
             return@post call.respondText("Пароль должен быть не менее 6 символов", status = HttpStatusCode.BadRequest)
         }
@@ -62,28 +64,35 @@ fun Route.authRoutes() {
         val request = call.receive<LoginRequest>()
 
         try {
-            val response = transaction {
-                // Ищем пользователя по логину
+            // 1. Получаем данные пользователя из БД
+            val userResponse = transaction {
                 val userRow = UserTable.selectAll()
                     .where { UserTable.username eq request.username }
                     .singleOrNull() ?: throw Exception("Неверный логин или пароль")
 
-                // Проверяем пароль (сравниваем введенный с хешем из базы)
                 if (!BCrypt.checkpw(request.password, userRow[UserTable.passwordHash])) {
                     throw Exception("Неверный логин или пароль")
                 }
 
-                // Возвращаем безопасный ответ
                 UserResponse(
                     id = userRow[UserTable.id],
                     email = userRow[UserTable.email],
                     username = userRow[UserTable.username],
                     role = userRow[UserTable.role]
+                    // token здесь не передаем (он пока null)
                 )
             }
 
-            // Пока просто отдаем данные. Позже сюда добавим генерацию JWT-токена.
-            call.respond(HttpStatusCode.OK, response)
+            // 2. Генерируем токен
+            val token = jwtService.generateToken(
+                userId = userResponse.id.toString(),
+                username = userResponse.username
+            )
+
+            // 3. Добавляем токен в объект и отправляем
+            val responseWithToken = userResponse.copy(token = token)
+
+            call.respond(HttpStatusCode.OK, responseWithToken)
 
         } catch (e: Exception) {
             call.respondText("Ошибка входа: ${e.message}", status = HttpStatusCode.Unauthorized)
