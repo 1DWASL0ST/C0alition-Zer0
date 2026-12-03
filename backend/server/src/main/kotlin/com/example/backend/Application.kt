@@ -35,6 +35,7 @@ fun Application.configureSecurity(jwtService: JwtService) {
             verifier(jwtService.verifier)
 
             validate { credential ->
+                println("DEBUG: Токен расшифрован. userId = ${credential.payload.getClaim("userId").asString()}")
                 if (credential.payload.getClaim("userId").asString() != null) {
                     JWTPrincipal(credential.payload)
                 } else {
@@ -42,6 +43,7 @@ fun Application.configureSecurity(jwtService: JwtService) {
                 }
             }
             challenge { _, _ ->
+                println("DEBUG: Сработал challenge! Токен не прошел проверку (401).")
                 call.respond(io.ktor.http.HttpStatusCode.Unauthorized, mapOf("error" to "Invalid or expired token"))
             }
         }

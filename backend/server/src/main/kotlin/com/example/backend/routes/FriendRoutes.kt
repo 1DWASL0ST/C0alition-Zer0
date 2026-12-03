@@ -3,41 +3,46 @@ package com.example.backend.routes
 import com.example.backend.models.FriendTable
 import com.example.backend.models.UserTable
 import io.ktor.http.HttpStatusCode
-import io.ktor.server.application.*
+import com.example.backend.DTO.FriendResponse
 import io.ktor.server.auth.*
 import io.ktor.server.auth.jwt.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
-import org.jetbrains.exposed.sql.innerJoin
 import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.transactions.transaction
 
 fun Route.friendsRoutes() {
     authenticate("auth-jwt") {
         get("/api/friends") {
-            // 1. Получаем userId из токена
             val principal = call.principal<JWTPrincipal>()
-            val userId = principal?.payload?.getClaim("userId")?.asInt()
+
+            val userIdStr = principal?.payload?.getClaim("userId")?.asString()
+            val userId = userIdStr?.toIntOrNull()
                 ?: return@get call.respond(HttpStatusCode.Unauthorized)
 
-            // 2. Ищем друзей
             val friends = transaction {
-                // Явно указываем Exposed, как соединять таблицы по foreign key
-                (FriendTable innerJoin UserTable)
-                    .selectAll()
-                    // Ищем записи, где текущий юзер — это тот, кто добавил друга (user_id)
+                // 1. Получаем ID всех друзей из FriendTable
+                val friendIds = FriendTable.selectAll()
                     .where { FriendTable.userId eq userId }
+                    .map { it[FriendTable.friendId] }
+
+                // 2. Если друзей нет, возвращаем пустой список
+                if (friendIds.isEmpty()) {
+                    return@transaction emptyList<Map<String, Any>>()
+                }
+
+                // 3. Достаем данные этих друзей из UserTable
+                UserTable.selectAll()
+                    .where { UserTable.id inList friendIds }
                     .map {
-                        mapOf(
-                            // ВАЖНО: Берем данные из UserTable, так как innerJoin подтянул их
-                            "id" to it[UserTable.id],
-                            "username" to it[UserTable.username],
-                            "email" to it[UserTable.email]
+                        FriendResponse(
+                            id = it[UserTable.id],
+                            username = it[UserTable.username],
+                            email = it[UserTable.email]
                         )
                     }
             }
 
-            // 3. Отдаем результат (даже если пустой массив)
             call.respond(friends)
         }
     }
