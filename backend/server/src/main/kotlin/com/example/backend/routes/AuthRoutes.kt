@@ -3,7 +3,6 @@ package com.example.backend.routes
 import com.example.backend.DTO.*
 import com.example.backend.models.*
 import io.ktor.http.*
-import io.ktor.server.application.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
@@ -12,9 +11,6 @@ import org.jetbrains.exposed.sql.or
 import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.transactions.transaction
 import org.mindrot.jbcrypt.BCrypt
-import io.ktor.server.request.*
-import io.ktor.server.response.*
-import io.ktor.server.routing.*
 import com.example.backend.services.JwtService
 fun Route.authRoutes(jwtService: JwtService) {
 

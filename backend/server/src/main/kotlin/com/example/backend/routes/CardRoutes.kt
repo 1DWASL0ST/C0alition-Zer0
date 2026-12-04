@@ -3,7 +3,6 @@ package com.example.backend.routes
 import com.example.backend.database.MongoDb
 import com.example.backend.models.Card
 import io.ktor.http.*
-import io.ktor.server.application.*
 import io.ktor.server.response.*
 import io.ktor.server.request.receive
 import io.ktor.server.routing.*

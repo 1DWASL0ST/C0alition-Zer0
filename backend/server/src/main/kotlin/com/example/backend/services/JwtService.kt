@@ -18,7 +18,14 @@ class JwtService(
         .withIssuer(issuer)
         .withAudience(audience)
         .build()
-
+    fun verifyAccessToken(token: String): String? {
+        return try {
+            val decoded = verifier.verify(token)
+            decoded.getClaim("userId").asString()
+        } catch (e: Exception) {
+            null
+        }
+    }
     // Для генерации нового токена
     fun generateToken(userId: String, username: String): String {
         return JWT.create()

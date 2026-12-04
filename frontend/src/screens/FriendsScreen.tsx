@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, FlatList, ActivityIndicator} from 'react-native';
+import { View, Text, FlatList, ActivityIndicator, TouchableOpacity} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { friendsStyles as styles } from '../theme/friendsStyles'; // <-- Импорт стилей
 
-export default function FriendsScreen() {
+export default function FriendsScreen({ navigation }) {
   const [friends, setFriends] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -43,10 +43,16 @@ export default function FriendsScreen() {
         data={friends}
         keyExtractor={(item) => item.id.toString()}
         renderItem={({ item }) => (
-          <View style={styles.friendCard}>
+          <TouchableOpacity style={styles.friendCard}
+                  onPress={() => {
+                              navigation.navigate('Chat', {
+                                friendId: item.id,
+                                friendName: item.username
+                              });
+                            }}>
             <Text style={styles.friendName}>{item.username}</Text>
             <Text style={styles.friendEmail}>{item.email}</Text>
-          </View>
+          </TouchableOpacity>
         )}
         ListEmptyComponent={<Text style={styles.empty}>Пока нет друзей</Text>}
       />

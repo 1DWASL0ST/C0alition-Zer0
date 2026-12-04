@@ -102,17 +102,19 @@ export default function MenuScreen({ navigation }: any) {
       </View>
 
       {/* --- 4. КНОПКА ЛОГИНА (Правый нижний угол) --- */}
-      <TouchableOpacity
-        style={styles.loginButton}
-        onPress={() => navigation.navigate('Login')}
-        activeOpacity={0.7}
-      >
-          <Image
-            source={require('../../sprites/buttons/loginButton.png')}
-            style={styles.loginIcon}
-            resizeMode="contain"
-          />
-      </TouchableOpacity>
+     {!isAuthenticated && (
+       <TouchableOpacity
+         style={styles.loginButton}
+         onPress={() => navigation.navigate('Login')}
+         activeOpacity={0.7}
+       >
+         <Image
+           source={require('../../sprites/buttons/loginButton.png')}
+           style={styles.loginIcon}
+           resizeMode="contain"
+         />
+       </TouchableOpacity>
+     )}
 
     </View>
   );

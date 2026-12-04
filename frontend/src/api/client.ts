@@ -28,7 +28,7 @@ export const loginUser = async (username: string, password: string): Promise<Aut
 
   // Сохраняем токен в память телефона
   await AsyncStorage.setItem('jwt_token', data.token);
-  await AsyncStorage.setItem('user_id', data.userId);
+  await AsyncStorage.setItem('user', JSON.stringify(data.user));
 
   return data;
 };

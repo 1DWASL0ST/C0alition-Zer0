@@ -9,6 +9,7 @@ import LoginScreen from './src/screens/LoginScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
 import { SettingsProvider } from './src/context/SettingsContext';
 import FriendsScreen from './src/screens/FriendsScreen';
+import ChatScreen from './src/screens/ChatScreen';
 
 // --- ВРЕМЕННЫЙ ЭКРАН-ЗАГЛУШКА ---
 // Он нужен, чтобы приложение не падало при переходе на несуществующие пока экраны
@@ -66,6 +67,9 @@ export default function App() {
                          component={LoginScreen}
                          options={{animation: 'slide_from_right',}}
               />
+              <Stack.Screen name="Chat"
+                            component={ChatScreen}
+                            options={{animation: 'slide_from_left',}}/>
 
             </Stack.Navigator>
           </NavigationContainer>

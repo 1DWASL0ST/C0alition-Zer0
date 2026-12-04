@@ -2,6 +2,7 @@ package com.example.backend.models
 
 import org.jetbrains.exposed.sql.ReferenceOption
 import org.jetbrains.exposed.sql.Table
+import org.jetbrains.exposed.sql.javatime.datetime
 
 data class User(
     val id: Int? = null,
@@ -25,6 +26,16 @@ object FriendTable : Table("friends") {
     val id = integer("id").autoIncrement()
     val userId = integer("user_id").references(UserTable.id, onDelete = ReferenceOption.CASCADE)
     val friendId = integer("friend_id").references(UserTable.id, onDelete = ReferenceOption.CASCADE)
+
+    override val primaryKey = PrimaryKey(id)
+}
+
+object ChatMessagesTable : Table("chat_messages") {
+    val id = integer("id").autoIncrement()
+    val senderId = integer("sender_id")
+    val receiverId = integer("receiver_id").nullable()
+    val text = text("text")
+    val createdAt = datetime("created_at")
 
     override val primaryKey = PrimaryKey(id)
 }

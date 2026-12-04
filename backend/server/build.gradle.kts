@@ -16,7 +16,6 @@ java {
 }
 
 dependencies {
-    
     implementation(libs.logback)
     implementation(libs.ktor.serverCore)
     implementation(libs.ktor.serverNetty)
@@ -34,7 +33,13 @@ dependencies {
     implementation("org.jetbrains.exposed:exposed-dao:0.53.0")
     implementation("org.postgresql:postgresql:42.7.3")
     implementation("org.mindrot:jbcrypt:0.4")
-    implementation("io.ktor:ktor-server-auth:2.1.0")
-    implementation("io.ktor:ktor-server-auth-jwt:2.1.0")
+    implementation("io.ktor:ktor-server-auth:2.3.12")
+    implementation("io.ktor:ktor-server-auth-jwt:2.3.12")
     implementation("com.auth0:java-jwt:4.4.0")
+    implementation("io.lettuce:lettuce-core:6.3.2.RELEASE")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-reactive:1.7.3")
+    implementation("io.ktor:ktor-server-websockets:2.3.12")
+    implementation("org.jetbrains.exposed:exposed-java-time:0.53.0")
+
+
 }
