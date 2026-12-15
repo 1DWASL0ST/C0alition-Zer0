@@ -24,7 +24,6 @@ fun Route.authRoutes(jwtService: JwtService) {
 
         try {
             val response = transaction {
-                // Проверяем, занят ли логин или email
                 val exists = !UserTable.selectAll()
                     .where { (UserTable.username eq request.username) or (UserTable.email eq request.email) }
                     .empty()
@@ -33,10 +32,8 @@ fun Route.authRoutes(jwtService: JwtService) {
                     throw Exception("Пользователь с таким username или email уже существует")
                 }
 
-                // Хешируем пароль
                 val hash = BCrypt.hashpw(request.password, BCrypt.gensalt())
 
-                // Вставляем в базу и получаем сгенерированный ID (начиная с 1000)
                 val newId = UserTable.insert {
                     it[email] = request.email
                     it[username] = request.username
@@ -44,7 +41,6 @@ fun Route.authRoutes(jwtService: JwtService) {
                     it[role] = "USER"
                 } get UserTable.id
 
-                // Возвращаем безопасный ответ
                 UserResponse(newId, request.email, request.username, "USER")
             }
 
@@ -60,7 +56,6 @@ fun Route.authRoutes(jwtService: JwtService) {
         val request = call.receive<LoginRequest>()
 
         try {
-            // 1. Получаем данные пользователя из БД
             val userResponse = transaction {
                 val userRow = UserTable.selectAll()
                     .where { UserTable.username eq request.username }
@@ -75,17 +70,14 @@ fun Route.authRoutes(jwtService: JwtService) {
                     email = userRow[UserTable.email],
                     username = userRow[UserTable.username],
                     role = userRow[UserTable.role]
-                    // token здесь не передаем (он пока null)
                 )
             }
 
-            // 2. Генерируем токен
             val token = jwtService.generateToken(
                 userId = userResponse.id.toString(),
                 username = userResponse.username
             )
 
-            // 3. Добавляем токен в объект и отправляем
             val responseWithToken = userResponse.copy(token = token)
 
             call.respond(HttpStatusCode.OK, responseWithToken)

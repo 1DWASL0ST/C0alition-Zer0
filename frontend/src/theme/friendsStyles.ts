@@ -1,9 +1,22 @@
 import { StyleSheet } from 'react-native';
 
 export const friendsStyles = StyleSheet.create({
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingTop: 10,
+  },
+  backText: {
+    color: '#fff',
+    fontSize: 16,
+    fontFamily: 'monospace',
+    marginRight: 20,
+    marginTop: 15,
+  },
   container: {
     flex: 1,
-    backgroundColor: 'rgba(20, 20, 20, 0.9)', // Темный полупрозрачный фон (как оверлеи)
+    backgroundColor: 'rgba(20, 20, 20, 0.9)',
     padding: 20,
   },
   center: {
@@ -13,16 +26,16 @@ export const friendsStyles = StyleSheet.create({
     backgroundColor: '#1A1A1A',
   },
   title: {
-    color: '#E0E0E0', // Светло-серый вместо золотого
+    color: '#E0E0E0',
     fontSize: 24,
     fontFamily: 'GOST_A',
+    marginTop: 15,
     marginBottom: 20,
     textTransform: 'uppercase',
   },
   friendCard: {
     backgroundColor: '#333',
     padding: 15,
-    borderRadius: 4, // Чуть менее скругленные углы, как в военной тематике
     marginBottom: 10,
     borderWidth: 1,
     borderColor: '#555',

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, FlatList, ActivityIndicator, TouchableOpacity} from 'react-native';
+import { View, Text, FlatList, ActivityIndicator, TouchableOpacity } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { friendsStyles as styles } from '../theme/friendsStyles'; // <-- Импорт стилей
+import { friendsStyles as styles } from '../theme/friendsStyles';
 
 export default function FriendsScreen({ navigation }) {
   const [friends, setFriends] = useState<any[]>([]);
@@ -38,18 +38,28 @@ export default function FriendsScreen({ navigation }) {
 
   return (
     <View style={styles.container}>
+      {/* Кнопка назад */}
+      <TouchableOpacity
+        style={styles.backButton}
+        onPress={() => navigation.goBack()}
+      >
+        <Text style={styles.backText}>← Назад</Text>
+      </TouchableOpacity>
+
       <Text style={styles.title}>Мои Друзья</Text>
       <FlatList
         data={friends}
         keyExtractor={(item) => item.id.toString()}
         renderItem={({ item }) => (
-          <TouchableOpacity style={styles.friendCard}
-                  onPress={() => {
-                              navigation.navigate('Chat', {
-                                friendId: item.id,
-                                friendName: item.username
-                              });
-                            }}>
+          <TouchableOpacity
+            style={styles.friendCard}
+            onPress={() => {
+              navigation.navigate('Chat', {
+                friendId: item.id,
+                friendName: item.username
+              });
+            }}
+          >
             <Text style={styles.friendName}>{item.username}</Text>
             <Text style={styles.friendEmail}>{item.email}</Text>
           </TouchableOpacity>

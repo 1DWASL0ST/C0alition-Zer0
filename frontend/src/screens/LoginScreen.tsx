@@ -42,31 +42,24 @@ export default function LoginScreen({ navigation }: LoginScreenProps) {
   }));
 
   const handleLogin = async () => {
-    // 1. Играем звук клика
     clickSound.current?.play();
 
-    // 2. Проверяем, что поля заполнены
     if (!username || !password) {
       Alert.alert('Ошибка', 'Заполните логин и пароль');
       return;
     }
 
-    // 3. Включаем индикатор загрузки
     setIsLoading(true);
 
     try {
-      // 4. Отправляем запрос на бэкенд (функция из api/client.ts)
       const user = await loginUser(username, password);
       console.log('Успешный вход:', user);
 
-      // 5. Переходим в главное меню (экран логина удаляется из стека)
       navigation.replace('Menu');
 
     } catch (error: any) {
-      // 6. Если ошибка (неверный пароль, нет сети и т.д.) — показываем Alert
       Alert.alert('Ошибка входа', error.message);
     } finally {
-      // 7. Выключаем индикатор загрузки в любом случае
       setIsLoading(false);
     }
   };
@@ -117,6 +110,7 @@ export default function LoginScreen({ navigation }: LoginScreenProps) {
             />
           </View>
 
+          {/* Кнопка Войти */}
           <TouchableOpacity
             style={[loginStyles.button, isLoading && { opacity: 0.7 }]}
             onPress={handleLogin}
@@ -128,6 +122,19 @@ export default function LoginScreen({ navigation }: LoginScreenProps) {
               <Text style={loginStyles.buttonText}>Войти</Text>
             )}
           </TouchableOpacity>
+
+          {/* Кнопка Регистрации */}
+           <TouchableOpacity
+                      style={[loginStyles.button, isLoading && { opacity: 0.7 }]}
+                      onPress={() => navigation.navigate('Register')}
+                      disabled={isLoading} // Блокируем кнопку, пока идет запрос
+                    >
+                      {isLoading ? (
+                        <ActivityIndicator color="#fff" /> // Крутилка
+                      ) : (
+                        <Text style={loginStyles.buttonText}>Регистрация</Text>
+                      )}
+                    </TouchableOpacity>
         </View>
       </View>
 

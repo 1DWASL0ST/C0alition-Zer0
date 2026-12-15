@@ -10,6 +10,7 @@ import SettingsScreen from './src/screens/SettingsScreen';
 import { SettingsProvider } from './src/context/SettingsContext';
 import FriendsScreen from './src/screens/FriendsScreen';
 import ChatScreen from './src/screens/ChatScreen';
+import RegisterScreen from './src/screens/RegisterScreen';
 
 // --- ВРЕМЕННЫЙ ЭКРАН-ЗАГЛУШКА ---
 // Он нужен, чтобы приложение не падало при переходе на несуществующие пока экраны
@@ -66,6 +67,11 @@ export default function App() {
                          name="Login"
                          component={LoginScreen}
                          options={{animation: 'slide_from_right',}}
+              />
+              <Stack.Screen
+                name="Register"
+                component={RegisterScreen}
+                options={{ animation: 'slide_from_right' }}
               />
               <Stack.Screen name="Chat"
                             component={ChatScreen}
