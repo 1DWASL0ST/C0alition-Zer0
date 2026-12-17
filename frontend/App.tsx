@@ -11,6 +11,7 @@ import { SettingsProvider } from './src/context/SettingsContext';
 import FriendsScreen from './src/screens/FriendsScreen';
 import ChatScreen from './src/screens/ChatScreen';
 import RegisterScreen from './src/screens/RegisterScreen';
+import SearchFriendsScreen from './src/screens/SearchFriendsScreen';
 
 // --- ВРЕМЕННЫЙ ЭКРАН-ЗАГЛУШКА ---
 // Он нужен, чтобы приложение не падало при переходе на несуществующие пока экраны
@@ -76,6 +77,10 @@ export default function App() {
               <Stack.Screen name="Chat"
                             component={ChatScreen}
                             options={{animation: 'slide_from_left',}}/>
+              <Stack.Screen name="SearchFriends"
+                            component={SearchFriendsScreen}
+                            options={{ animation: 'slide_from_right' }}
+              />
 
             </Stack.Navigator>
           </NavigationContainer>

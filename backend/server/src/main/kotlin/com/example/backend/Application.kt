@@ -5,6 +5,7 @@ import com.example.backend.database.Postgres
 import com.example.backend.routes.authRoutes
 import com.example.backend.routes.chatRoutes
 import com.example.backend.routes.friendsRoutes
+import com.example.backend.routes.friendshipsRoutes
 import com.example.backend.services.JwtService
 import io.ktor.serialization.kotlinx.json.*
 import io.ktor.server.application.*
@@ -16,13 +17,10 @@ import io.ktor.server.routing.*
 import io.ktor.server.auth.*
 import io.ktor.server.auth.jwt.*
 import io.lettuce.core.RedisClient
-import io.lettuce.core.pubsub.RedisPubSubAdapter
-import io.lettuce.core.pubsub.StatefulRedisPubSubConnection
 import io.ktor.server.websocket.*
-import kotlinx.coroutines.channels.consumeEach
-import io.lettuce.core.pubsub.RedisPubSubListener
 import kotlin.time.Duration.Companion.seconds
 import io.lettuce.core.api.StatefulRedisConnection
+import com.example.backend.services.RedisEvents
 
 fun getEnv(key: String): String {
     return System.getenv(key) ?: error("Переменная $key не задана")
@@ -31,7 +29,7 @@ fun getEnv(key: String): String {
 val jwtSecret = getEnv("JWT_SECRET")
 val redisClient = RedisClient.create("redis://redis:6379")
 val redisPubConnection: StatefulRedisConnection<String, String> = redisClient.connect()
-
+val redisEvents = RedisEvents(redisClient, redisPubConnection)
 fun main() {
     embeddedServer(Netty, port = 8080, host = "0.0.0.0") {
         module()
@@ -82,9 +80,13 @@ fun Application.module() {
         get("/") {
             call.respondText("Coalition0 Server is running!")
         }
-        chatRoutes(jwtService, redisClient, redisPubConnection)
+        chatRoutes(jwtService, redisEvents)
         cardRoutes()
         authRoutes(jwtService)
-        friendsRoutes()
+
+        authenticate("auth-jwt") {
+            friendsRoutes()
+            friendshipsRoutes(redisEvents)
+        }
     }
 }
