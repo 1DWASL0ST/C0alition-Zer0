@@ -7,245 +7,540 @@ import com.example.backend.services.RedisEvents
 import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.auth.*
+import io.ktor.server.auth.jwt.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
+import io.ktor.server.websocket.*
+import io.ktor.websocket.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.consumeEach
 import org.jetbrains.exposed.sql.*
 import org.jetbrains.exposed.sql.transactions.transaction
 import java.time.Instant
-import io.ktor.server.auth.jwt.*
-import io.ktor.server.websocket.webSocket
-import io.ktor.websocket.CloseReason
-import io.ktor.websocket.Frame
-import io.ktor.websocket.close
-import kotlinx.coroutines.channels.consumeEach
+
+private class FriendshipRouteException(
+    val httpStatus: HttpStatusCode,
+    message: String
+) : RuntimeException(message)
+
+private data class FriendshipRequestResult(
+    val message: String,
+    val accepted: Boolean
+)
 
 fun Route.friendshipsRoutes(
-    redisEvents: RedisEvents,
+    redisEvents: RedisEvents
 ) {
-
     get("/api/users/search") {
-        val query = call.request.queryParameters["q"]?.trim().orEmpty()
-        val currentUserId = call.userId()
+        val currentUserId = call.userIdOrNull()
+            ?: return@get call.respond(HttpStatusCode.Unauthorized)
+
+        val query = call.request.queryParameters["q"]
+            ?.trim()
+            .orEmpty()
 
         if (query.length < 2) {
-            return@get call.respond(HttpStatusCode.BadRequest, "Минимум 2 символа")
+            return@get call.respondText(
+                "Минимум 2 символа",
+                status = HttpStatusCode.BadRequest
+            )
         }
 
         val results = transaction {
             UserTable.selectAll()
                 .where {
-                    ((UserTable.username like "%$query%") or
-                            (UserTable.email like "%$query%")) and
-                            (UserTable.id neq currentUserId)
+                    (
+                            (UserTable.username like "%$query%") or
+                                    (UserTable.email like "%$query%")
+                            ) and (UserTable.id neq currentUserId)
                 }
                 .limit(20)
                 .map { row ->
                     val otherId = row[UserTable.id]
-                    val relation = findRelation(currentUserId, otherId)
+
                     SearchUserDto(
                         id = otherId,
                         username = row[UserTable.username],
                         email = row[UserTable.email],
-                        relation = relation
+                        relation = findRelationInTransaction(
+                            currentUserId,
+                            otherId
+                        )
                     )
                 }
         }
+
         call.respond(HttpStatusCode.OK, results)
     }
 
     post("/api/friends/request") {
+        val currentUserId = call.userIdOrNull()
+            ?: return@post call.respond(HttpStatusCode.Unauthorized)
+
         val req = call.receive<FriendRequestDto>()
-        val currentUserId = call.userId()
 
         if (req.addresseeId == currentUserId) {
-            return@post call.respondText("Нельзя добавить себя", status = HttpStatusCode.BadRequest)
+            return@post call.respondText(
+                "Нельзя добавить себя",
+                status = HttpStatusCode.BadRequest
+            )
         }
 
-        try {
-            val result = transaction {
-                val target = UserTable.selectAll()
-                    .where { UserTable.id eq req.addresseeId }
-                    .singleOrNull()
-                    ?: throw Exception("Пользователь не найден")
+        val result = try {
+            transaction {
+                val targetExists = UserTable.selectAll()
+                    .where {
+                        UserTable.id eq req.addresseeId
+                    }
+                    .limit(1)
+                    .any()
+
+                if (!targetExists) {
+                    throw FriendshipRouteException(
+                        HttpStatusCode.NotFound,
+                        "Пользователь не найден"
+                    )
+                }
 
                 val existing = FriendshipTable.selectAll()
                     .where {
-                        ((FriendshipTable.requesterId eq currentUserId) and
-                                (FriendshipTable.addresseeId eq req.addresseeId)) or
-                                ((FriendshipTable.requesterId eq req.addresseeId) and
-                                        (FriendshipTable.addresseeId eq currentUserId))
+                        (
+                                (FriendshipTable.requesterId eq currentUserId) and
+                                        (FriendshipTable.addresseeId eq req.addresseeId)
+                                ) or (
+                                (FriendshipTable.requesterId eq req.addresseeId) and
+                                        (FriendshipTable.addresseeId eq currentUserId)
+                                )
                     }
+                    .forUpdate()
                     .singleOrNull()
 
-                when {
-                    existing == null -> {
-                        FriendshipTable.insert {
-                            it[requesterId] = currentUserId
-                            it[addresseeId] = req.addresseeId
-                            it[status] = FriendshipStatus.PENDING
-                            it[createdAt] = Instant.now()
-                        }
-                        "Запрос отправлен"
+                if (existing == null) {
+                    FriendshipTable.insert {
+                        it[requesterId] = currentUserId
+                        it[addresseeId] = req.addresseeId
+                        it[status] = FriendshipStatus.PENDING
+                        it[createdAt] = Instant.now()
                     }
-                    existing[FriendshipTable.status] == FriendshipStatus.ACCEPTED ->
-                        throw Exception("Вы уже друзья")
-                    existing[FriendshipTable.status] == FriendshipStatus.PENDING -> {
-                        if (existing[FriendshipTable.requesterId] == currentUserId)
-                            throw Exception("Запрос уже отправлен")
-                        else {
-                            FriendshipTable.update({ FriendshipTable.id eq existing[FriendshipTable.id] }) {
+
+                    FriendshipRequestResult(
+                        message = "Запрос отправлен",
+                        accepted = false
+                    )
+                } else {
+                    when (existing[FriendshipTable.status]) {
+                        FriendshipStatus.ACCEPTED -> {
+                            FriendshipRequestResult(
+                                message = "Вы уже друзья",
+                                accepted = true
+                            )
+                        }
+
+                        FriendshipStatus.PENDING -> {
+                            if (
+                                existing[FriendshipTable.requesterId] ==
+                                currentUserId
+                            ) {
+                                throw FriendshipRouteException(
+                                    HttpStatusCode.Conflict,
+                                    "Запрос уже отправлен"
+                                )
+                            }
+
+                            FriendshipTable.update({
+                                FriendshipTable.id eq
+                                        existing[FriendshipTable.id]
+                            }) {
                                 it[status] = FriendshipStatus.ACCEPTED
                             }
-                            "Встречный запрос принят — теперь вы друзья"
+
+                            FriendshipRequestResult(
+                                message = "Встречный запрос принят — теперь вы друзья",
+                                accepted = true
+                            )
                         }
-                    }
-                    else -> {
-                        FriendshipTable.update({ FriendshipTable.id eq existing[FriendshipTable.id] }) {
-                            it[requesterId] = currentUserId
-                            it[addresseeId] = req.addresseeId
-                            it[status] = FriendshipStatus.PENDING
-                            it[createdAt] = Instant.now()
+
+                        FriendshipStatus.DECLINED -> {
+                            FriendshipTable.update({
+                                FriendshipTable.id eq
+                                        existing[FriendshipTable.id]
+                            }) {
+                                it[requesterId] = currentUserId
+                                it[addresseeId] = req.addresseeId
+                                it[status] = FriendshipStatus.PENDING
+                                it[createdAt] = Instant.now()
+                            }
+
+                            FriendshipRequestResult(
+                                message = "Запрос отправлен повторно",
+                                accepted = false
+                            )
                         }
-                        "Запрос отправлен повторно"
                     }
                 }
             }
-            redisEvents.publishFriendship(
-                toUserId = req.addresseeId,
-                fromUserId = currentUserId,
-                event = "FRIEND_REQUEST"
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: FriendshipRouteException) {
+            return@post call.respondText(
+                e.message ?: "Ошибка",
+                status = e.httpStatus
             )
-            call.respondText(result, status = HttpStatusCode.OK)
         } catch (e: Exception) {
-            call.respondText(e.message ?: "Ошибка", status = HttpStatusCode.Conflict)
+            call.application.log.error(
+                "Ошибка отправки заявки: " +
+                        "$currentUserId -> ${req.addresseeId}",
+                e
+            )
+
+            return@post call.respondText(
+                "Не удалось отправить заявку",
+                status = HttpStatusCode.InternalServerError
+            )
         }
-        get("/api/friends") {
-            val currentUserId = call.userId()
-            val friends = transaction {
-                FriendshipTable.selectAll()
-                    .where { FriendshipTable.status eq FriendshipStatus.ACCEPTED }
-                    .filter { it[FriendshipTable.requesterId] == currentUserId || it[FriendshipTable.addresseeId] == currentUserId }
-                    .mapNotNull { row ->
-                        val friendId = if (row[FriendshipTable.requesterId] == currentUserId)
-                            row[FriendshipTable.addresseeId] else row[FriendshipTable.requesterId]
-                        UserTable.selectAll().where { UserTable.id eq friendId }.singleOrNull()?.let { u ->
-                            FriendDto(u[UserTable.id], u[UserTable.username], u[UserTable.email])
-                        }
-                    }
+
+        call.publishFriendshipSafely(
+            redisEvents = redisEvents,
+            toUserId = req.addresseeId,
+            fromUserId = currentUserId,
+            event = if (result.accepted) {
+                "FRIEND_ACCEPTED"
+            } else {
+                "FRIEND_REQUEST"
             }
-            call.respond(HttpStatusCode.OK, friends)
-        }
+        )
 
-        get("/api/friends/requests") {
-            val currentUserId = call.userId()
-            val (incoming, outgoing) = transaction {
-                val rows = FriendshipTable.selectAll()
-                    .where { FriendshipTable.status eq FriendshipStatus.PENDING }
-
-                val inc = rows.filter { it[FriendshipTable.addresseeId] == currentUserId }.mapNotNull { row ->
-                    val fromId = row[FriendshipTable.requesterId]
-                    UserTable.selectAll().where { UserTable.id eq fromId }.singleOrNull()?.let { u ->
-                        FriendRequestItemDto(
-                            requestId = row[FriendshipTable.id],
-                            user = FriendDto(u[UserTable.id], u[UserTable.username], u[UserTable.email]),
-                            createdAt = row[FriendshipTable.createdAt].toString()
-                        )
-                    }
-                }
-                val out = rows.filter { it[FriendshipTable.requesterId] == currentUserId }.mapNotNull { row ->
-                    val toId = row[FriendshipTable.addresseeId]
-                    UserTable.selectAll().where { UserTable.id eq toId }.singleOrNull()?.let { u ->
-                        FriendRequestItemDto(
-                            requestId = row[FriendshipTable.id],
-                            user = FriendDto(u[UserTable.id], u[UserTable.username], u[UserTable.email]),
-                            createdAt = row[FriendshipTable.createdAt].toString()
-                        )
-                    }
-                }
-                inc to out
+        call.publishFriendshipSafely(
+            redisEvents = redisEvents,
+            toUserId = currentUserId,
+            fromUserId = currentUserId,
+            event = if (result.accepted) {
+                "FRIEND_ACCEPTED"
+            } else {
+                "FRIEND_REQUEST_SENT"
             }
-            call.respond(HttpStatusCode.OK, mapOf("incoming" to incoming, "outgoing" to outgoing))
-        }
+        )
 
-        post("/api/friends/respond") {
-            val req = call.receive<RespondRequest>()
-            val currentUserId = call.userId()
+        call.respondText(
+            result.message,
+            status = HttpStatusCode.OK
+        )
+    }
 
-            try {
-                var requesterId: Int = 0 //костыль. Хз как исправить
-                transaction {
-                    val row = FriendshipTable.selectAll()
-                        .where { FriendshipTable.id eq req.requestId }
-                        .singleOrNull() ?: throw Exception("Запрос не найден")
-                    requesterId = row[FriendshipTable.requesterId]
-                    if (row[FriendshipTable.addresseeId] != currentUserId)
-                        throw Exception("Это не ваш запрос")
-                    if (row[FriendshipTable.status] != FriendshipStatus.PENDING)
-                        throw Exception("Запрос уже обработан")
+    get("/api/friends/requests") {
+        val currentUserId = call.userIdOrNull()
+            ?: return@get call.respond(HttpStatusCode.Unauthorized)
 
-                    FriendshipTable.update({ FriendshipTable.id eq req.requestId }) {
-                        it[status] = if (req.accept) FriendshipStatus.ACCEPTED else FriendshipStatus.DECLINED
-                    }
+        val (incoming, outgoing) = transaction {
+            val rows = FriendshipTable.selectAll()
+                .where {
+                    (FriendshipTable.status eq FriendshipStatus.PENDING) and
+                            (
+                                    (FriendshipTable.addresseeId eq currentUserId) or
+                                            (FriendshipTable.requesterId eq currentUserId)
+                                    )
                 }
-                redisEvents.publishFriendship(
-                    toUserId = requesterId,
-                    fromUserId = currentUserId,
-                    event = if (req.accept) "FRIEND_ACCEPTED" else "FRIEND_DECLINED"
+                .orderBy(
+                    FriendshipTable.createdAt to SortOrder.DESC
                 )
-                call.respondText("OK", status = HttpStatusCode.OK)
-            } catch (e: Exception) {
-                call.respondText(e.message ?: "Ошибка", status = HttpStatusCode.BadRequest)
-            }
+                .toList()
+
+            val participantIds = rows.flatMap { row ->
+                listOf(
+                    row[FriendshipTable.requesterId],
+                    row[FriendshipTable.addresseeId]
+                )
+            }.distinct()
+
+            val users: Map<Int, FriendDto> =
+                if (participantIds.isEmpty()) {
+                    emptyMap()
+                } else {
+                    UserTable.selectAll()
+                        .where {
+                            UserTable.id inList participantIds
+                        }
+                        .associate { row ->
+                            row[UserTable.id] to FriendDto(
+                                id = row[UserTable.id],
+                                username = row[UserTable.username],
+                                email = row[UserTable.email]
+                            )
+                        }
+                }
+
+            val incomingRequests = rows
+                .filter {
+                    it[FriendshipTable.addresseeId] == currentUserId
+                }
+                .mapNotNull { row ->
+                    val user = users[
+                        row[FriendshipTable.requesterId]
+                    ] ?: return@mapNotNull null
+
+                    FriendRequestItemDto(
+                        requestId = row[FriendshipTable.id],
+                        user = user,
+                        createdAt = row[
+                            FriendshipTable.createdAt
+                        ].toString()
+                    )
+                }
+
+            val outgoingRequests = rows
+                .filter {
+                    it[FriendshipTable.requesterId] == currentUserId
+                }
+                .mapNotNull { row ->
+                    val user = users[
+                        row[FriendshipTable.addresseeId]
+                    ] ?: return@mapNotNull null
+
+                    FriendRequestItemDto(
+                        requestId = row[FriendshipTable.id],
+                        user = user,
+                        createdAt = row[
+                            FriendshipTable.createdAt
+                        ].toString()
+                    )
+                }
+
+            incomingRequests to outgoingRequests
         }
+
+        call.respond(
+            HttpStatusCode.OK,
+            mapOf(
+                "incoming" to incoming,
+                "outgoing" to outgoing
+            )
+        )
+    }
+
+    post("/api/friends/respond") {
+        val currentUserId = call.userIdOrNull()
+            ?: return@post call.respond(HttpStatusCode.Unauthorized)
+
+        val req = call.receive<RespondRequest>()
+
+        val requesterId = try {
+            transaction {
+                val request = FriendshipTable.selectAll()
+                    .where {
+                        FriendshipTable.id eq req.requestId
+                    }
+                    .forUpdate()
+                    .singleOrNull()
+                    ?: throw FriendshipRouteException(
+                        HttpStatusCode.NotFound,
+                        "Запрос не найден"
+                    )
+
+                val fromId = request[FriendshipTable.requesterId]
+                val toId = request[FriendshipTable.addresseeId]
+                val currentStatus = request[FriendshipTable.status]
+
+                if (toId != currentUserId) {
+                    throw FriendshipRouteException(
+                        HttpStatusCode.Forbidden,
+                        "Это не ваш запрос"
+                    )
+                }
+
+                if (fromId == toId) {
+                    throw FriendshipRouteException(
+                        HttpStatusCode.Conflict,
+                        "Некорректный запрос дружбы"
+                    )
+                }
+
+                val desiredStatus = if (req.accept) {
+                    FriendshipStatus.ACCEPTED
+                } else {
+                    FriendshipStatus.DECLINED
+                }
+
+                if (currentStatus == FriendshipStatus.PENDING) {
+                    FriendshipTable.update({
+                        FriendshipTable.id eq req.requestId
+                    }) {
+                        it[status] = desiredStatus
+                    }
+                } else if (currentStatus != desiredStatus) {
+                    throw FriendshipRouteException(
+                        HttpStatusCode.Conflict,
+                        "Запрос уже обработан"
+                    )
+                }
+
+                fromId
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: FriendshipRouteException) {
+            return@post call.respondText(
+                e.message ?: "Ошибка обработки заявки",
+                status = e.httpStatus
+            )
+        } catch (e: Exception) {
+            call.application.log.error(
+                "Ошибка обработки заявки ${req.requestId}",
+                e
+            )
+
+            return@post call.respondText(
+                "Не удалось обработать заявку",
+                status = HttpStatusCode.InternalServerError
+            )
+        }
+
+        val event = if (req.accept) {
+            "FRIEND_ACCEPTED"
+        } else {
+            "FRIEND_DECLINED"
+        }
+
+        call.publishFriendshipSafely(
+            redisEvents = redisEvents,
+            toUserId = requesterId,
+            fromUserId = currentUserId,
+            event = event
+        )
+
+        call.publishFriendshipSafely(
+            redisEvents = redisEvents,
+            toUserId = currentUserId,
+            fromUserId = currentUserId,
+            event = event
+        )
+
+        call.respondText(
+            "OK",
+            status = HttpStatusCode.OK
+        )
     }
 }
+
+fun ApplicationCall.userIdOrNull(): Int? =
+    principal<JWTPrincipal>()
+        ?.payload
+        ?.getClaim("userId")
+        ?.asString()
+        ?.toIntOrNull()
+
 fun ApplicationCall.userId(): Int =
-    principal<JWTPrincipal>()!!.payload.getClaim("userId").asString().toInt()
+    userIdOrNull()
+        ?: throw IllegalStateException(
+            "Отсутствует корректный JWT userId"
+        )
 
-fun findRelation(currentId: Int, otherId: Int): String =
-    transaction {
-        val row = FriendshipTable.selectAll()
-            .where {
-                ((FriendshipTable.requesterId eq currentId) and (FriendshipTable.addresseeId eq otherId)) or
-                        ((FriendshipTable.requesterId eq otherId) and (FriendshipTable.addresseeId eq currentId))
-            }
-            .singleOrNull()
-            ?: return@transaction "NONE"
-
-        when (row[FriendshipTable.status]) {
-            FriendshipStatus.ACCEPTED -> "FRIEND"
-            FriendshipStatus.PENDING ->
-                if (row[FriendshipTable.requesterId] == currentId) "PENDING_OUT" else "PENDING_IN"
-            FriendshipStatus.DECLINED -> "NONE"
+private fun findRelationInTransaction(
+    currentId: Int,
+    otherId: Int
+): String {
+    val row = FriendshipTable.selectAll()
+        .where {
+            (
+                    (FriendshipTable.requesterId eq currentId) and
+                            (FriendshipTable.addresseeId eq otherId)
+                    ) or (
+                    (FriendshipTable.requesterId eq otherId) and
+                            (FriendshipTable.addresseeId eq currentId)
+                    )
         }
+        .singleOrNull()
+        ?: return "NONE"
+
+    return when (row[FriendshipTable.status]) {
+        FriendshipStatus.ACCEPTED -> "FRIEND"
+
+        FriendshipStatus.PENDING -> {
+            if (row[FriendshipTable.requesterId] == currentId) {
+                "PENDING_OUT"
+            } else {
+                "PENDING_IN"
+            }
+        }
+
+        FriendshipStatus.DECLINED -> "NONE"
     }
+}
+
+fun findRelation(
+    currentId: Int,
+    otherId: Int
+): String = transaction {
+    findRelationInTransaction(
+        currentId,
+        otherId
+    )
+}
+
+private suspend fun ApplicationCall.publishFriendshipSafely(
+    redisEvents: RedisEvents,
+    toUserId: Int,
+    fromUserId: Int,
+    event: String
+) {
+    try {
+        redisEvents.publishFriendship(
+            toUserId = toUserId,
+            fromUserId = fromUserId,
+            event = event
+        )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        application.log.error(
+            "Не удалось отправить событие дружбы: " +
+                    "event=$event, toUserId=$toUserId",
+            e
+        )
+    }
+}
+
 fun Route.friendsWsRoutes(
     jwtService: JwtService,
-    redisEvents: RedisEvents,
+    redisEvents: RedisEvents
 ) {
     webSocket("/ws/friends") {
-        // 1. Токен
         val token = call.request.queryParameters["token"]
+
         if (token.isNullOrBlank()) {
-            close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "No token"))
+            close(
+                CloseReason(
+                    CloseReason.Codes.VIOLATED_POLICY,
+                    "No token"
+                )
+            )
             return@webSocket
         }
 
-        val userIdStr = jwtService.verifyAccessToken(token)
-        val userId = userIdStr?.toIntOrNull() ?: run {
-            close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "Invalid token"))
+        val userId = jwtService.verifyAccessToken(token)
+            ?.toIntOrNull()
+
+        if (userId == null) {
+            close(
+                CloseReason(
+                    CloseReason.Codes.VIOLATED_POLICY,
+                    "Invalid token"
+                )
+            )
             return@webSocket
         }
 
-        // 2. Подписка на личный канал дружбы
-        val unsubscribe = redisEvents.subscribeFriends(userId, this) { message ->
+        val unsubscribe = redisEvents.subscribeFriends(
+            userId,
+            this
+        ) { message ->
             send(Frame.Text(message))
         }
 
-        // 3. Входящие (можно не обрабатывать, но consumeEach должен быть)
         try {
-            incoming.consumeEach { /* клиент сюда ничего не шлёт */ }
+            incoming.consumeEach {
+                // Входящие сообщения клиента не используются.
+            }
         } finally {
             unsubscribe()
         }

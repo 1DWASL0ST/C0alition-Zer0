@@ -3,68 +3,155 @@ package com.example.backend.services
 import io.lettuce.core.RedisClient
 import io.lettuce.core.api.StatefulRedisConnection
 import io.lettuce.core.pubsub.RedisPubSubAdapter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import org.slf4j.LoggerFactory
+
+@Serializable
+private data class FriendshipEvent(
+    val type: String = "friendship",
+    val event: String,
+    val toUserId: Int,
+    val fromUserId: Int
+)
 
 class RedisEvents(
     private val redisClient: RedisClient,
     private val pubConnection: StatefulRedisConnection<String, String>
 ) {
-    private val json = Json { encodeDefaults = true }
-
-    private fun chatChannel(userId: Int) = "chat:user:$userId"
-    private fun friendsChannel(userId: Int) = "friends:user:$userId"
-
-    fun publishChat(toUserId: Int, payload: String) {
-        pubConnection.async().publish(chatChannel(toUserId), payload)
+    private val json = Json {
+        encodeDefaults = true
     }
 
-    fun publishFriendship(toUserId: Int, fromUserId: Int, event: String) {
+    private val logger =
+        LoggerFactory.getLogger(RedisEvents::class.java)
+
+    private fun chatChannel(userId: Int): String =
+        "chat:user:$userId"
+
+    private fun friendsChannel(userId: Int): String =
+        "friends:user:$userId"
+
+    fun publishChat(
+        toUserId: Int,
+        payload: String
+    ) {
+        publish(
+            channel = chatChannel(toUserId),
+            payload = payload
+        )
+    }
+
+    fun publishFriendship(
+        toUserId: Int,
+        fromUserId: Int,
+        event: String
+    ) {
         val payload = json.encodeToString(
-            mapOf(
-                "type" to "friendship",
-                "event" to event,
-                "toUserId" to toUserId,
-                "fromUserId" to fromUserId
+            FriendshipEvent(
+                event = event,
+                toUserId = toUserId,
+                fromUserId = fromUserId
             )
         )
-        pubConnection.async().publish(friendsChannel(toUserId), payload)
+
+        publish(
+            channel = friendsChannel(toUserId),
+            payload = payload
+        )
     }
 
-    // Подписка только на чат
+    private fun publish(
+        channel: String,
+        payload: String
+    ) {
+        pubConnection.async()
+            .publish(channel, payload)
+            .whenComplete { _, error ->
+                if (error != null) {
+                    logger.error(
+                        "Ошибка публикации Redis в канал $channel",
+                        error
+                    )
+                }
+            }
+    }
+
     fun subscribeChat(
         userId: Int,
         scope: CoroutineScope,
         onMessage: suspend (String) -> Unit
-    ): () -> Unit = subscribeTo(listOf(chatChannel(userId)), scope, onMessage)
+    ): () -> Unit =
+        subscribeTo(
+            channels = listOf(chatChannel(userId)),
+            scope = scope,
+            onMessage = onMessage
+        )
 
-    // Подписка только на дружбу
     fun subscribeFriends(
         userId: Int,
         scope: CoroutineScope,
         onMessage: suspend (String) -> Unit
-    ): () -> Unit = subscribeTo(listOf(friendsChannel(userId)), scope, onMessage)
+    ): () -> Unit =
+        subscribeTo(
+            channels = listOf(friendsChannel(userId)),
+            scope = scope,
+            onMessage = onMessage
+        )
 
-    // Общая внутренняя реализация
     private fun subscribeTo(
         channels: List<String>,
         scope: CoroutineScope,
         onMessage: suspend (String) -> Unit
     ): () -> Unit {
         val pubSub = redisClient.connectPubSub()
-        val listener = object : RedisPubSubAdapter<String, String>() {
-            override fun message(channel: String, message: String) {
-                scope.launch(Dispatchers.IO) { onMessage(message) }
+
+        val listener = object :
+            RedisPubSubAdapter<String, String>() {
+
+            override fun message(
+                channel: String,
+                message: String
+            ) {
+                scope.launch {
+                    try {
+                        onMessage(message)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        logger.error(
+                            "Ошибка обработки события из канала $channel",
+                            e
+                        )
+                    }
+                }
             }
         }
+
         pubSub.addListener(listener)
-        pubSub.async().subscribe(*channels.toTypedArray())
+
+        val subscription = pubSub.async()
+            .subscribe(*channels.toTypedArray())
+
+        subscription.whenComplete { _, error ->
+            if (error != null) {
+                logger.error(
+                    "Ошибка подписки Redis на каналы $channels",
+                    error
+                )
+            }
+        }
 
         return {
-            pubSub.async().unsubscribe(*channels.toTypedArray())
+            pubSub.removeListener(listener)
+
+            // Закрытие отдельного Pub/Sub-соединения
+            // снимает все его подписки.
             pubSub.close()
         }
     }

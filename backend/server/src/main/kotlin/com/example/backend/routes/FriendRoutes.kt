@@ -1,49 +1,72 @@
 package com.example.backend.routes
 
-import com.example.backend.models.FriendTable
-import com.example.backend.models.UserTable
-import io.ktor.http.HttpStatusCode
 import com.example.backend.DTO.FriendResponse
-import io.ktor.server.auth.*
-import io.ktor.server.auth.jwt.*
+import com.example.backend.models.FriendshipStatus
+import com.example.backend.models.FriendshipTable
+import com.example.backend.models.UserTable
+import io.ktor.http.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
-import org.jetbrains.exposed.sql.selectAll
+import org.jetbrains.exposed.sql.*
 import org.jetbrains.exposed.sql.transactions.transaction
 
 fun Route.friendsRoutes() {
-    authenticate("auth-jwt") {
-        get("/api/friends") {
-            val principal = call.principal<JWTPrincipal>()
+    get("/api/friends") {
+        val currentUserId = call.userIdOrNull()
+            ?: return@get call.respond(
+                HttpStatusCode.Unauthorized
+            )
 
-            val userIdStr = principal?.payload?.getClaim("userId")?.asString()
-            val userId = userIdStr?.toIntOrNull()
-                ?: return@get call.respond(HttpStatusCode.Unauthorized)
-
-            val friends = transaction {
-                // 1. Получаем ID всех друзей из FriendTable
-                val friendIds = FriendTable.selectAll()
-                    .where { FriendTable.userId eq userId }
-                    .map { it[FriendTable.friendId] }
-
-                // 2. Если друзей нет, возвращаем пустой список
-                if (friendIds.isEmpty()) {
-                    return@transaction emptyList<Map<String, Any>>()
+        val friends: List<FriendResponse> = transaction {
+            val acceptedRequests = FriendshipTable.selectAll()
+                .where {
+                    (FriendshipTable.status eq FriendshipStatus.ACCEPTED) and
+                            (
+                                    (FriendshipTable.requesterId eq currentUserId) or
+                                            (FriendshipTable.addresseeId eq currentUserId)
+                                    )
                 }
+                .toList()
 
-                // 3. Достаем данные этих друзей из UserTable
+            val friendIds = acceptedRequests
+                .map { request ->
+                    val requesterId =
+                        request[FriendshipTable.requesterId]
+
+                    val addresseeId =
+                        request[FriendshipTable.addresseeId]
+
+                    if (requesterId == currentUserId) {
+                        addresseeId
+                    } else {
+                        requesterId
+                    }
+                }
+                .distinct()
+
+            if (friendIds.isEmpty()) {
+                emptyList()
+            } else {
                 UserTable.selectAll()
-                    .where { UserTable.id inList friendIds }
-                    .map {
+                    .where {
+                        UserTable.id inList friendIds
+                    }
+                    .orderBy(
+                        UserTable.username to SortOrder.ASC
+                    )
+                    .map { user ->
                         FriendResponse(
-                            id = it[UserTable.id],
-                            username = it[UserTable.username],
-                            email = it[UserTable.email]
+                            id = user[UserTable.id],
+                            username = user[UserTable.username],
+                            email = user[UserTable.email]
                         )
                     }
             }
-
-            call.respond(friends)
         }
+
+        call.respond(
+            HttpStatusCode.OK,
+            friends
+        )
     }
 }

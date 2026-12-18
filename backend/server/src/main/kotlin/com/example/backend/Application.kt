@@ -5,6 +5,7 @@ import com.example.backend.database.Postgres
 import com.example.backend.routes.authRoutes
 import com.example.backend.routes.chatRoutes
 import com.example.backend.routes.friendsRoutes
+import com.example.backend.routes.friendsWsRoutes
 import com.example.backend.routes.friendshipsRoutes
 import com.example.backend.services.JwtService
 import io.ktor.serialization.kotlinx.json.*
@@ -81,6 +82,7 @@ fun Application.module() {
             call.respondText("Coalition0 Server is running!")
         }
         chatRoutes(jwtService, redisEvents)
+        friendsWsRoutes(jwtService, redisEvents)
         cardRoutes()
         authRoutes(jwtService)
 
