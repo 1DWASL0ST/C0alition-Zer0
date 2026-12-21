@@ -17,3 +17,11 @@ captures
 !*.xcworkspace/contents.xcworkspacedata
 **/xcshareddata/WorkspaceSettings.xcsettings
 node_modules/
+pgdata/
+mongo-data/
+redis-data/
+backups/
+*.dump
+*.archive
+*.backup
+*.log

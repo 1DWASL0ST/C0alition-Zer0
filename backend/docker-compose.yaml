@@ -23,7 +23,7 @@ services:
       - MONGO_DATABASE_NAME=Coalition_0db
       - DB_URL=jdbc:postgresql://postgres:5432/CoalitionZero
       - DB_USER=postgres
-      - DB_PASSWORD=postgres
+      - DB_PASSWORD=${DB_PASSWORD}
     depends_on:
       - mongodb
       - postgres
@@ -35,7 +35,7 @@ services:
       - "5432:5432"
     environment:
       - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_PASSWORD=${DB_PASSWORD}
       - POSTGRES_DB=CoalitionZero
     volumes:
       - postgres_data:/var/lib/postgresql
