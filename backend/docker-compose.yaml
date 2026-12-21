@@ -1,0 +1,55 @@
+version: '3.8'
+
+services:
+  mongodb:
+    image: mongo:latest
+    container_name: staticDB
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+
+  server:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    container_name: server
+    ports:
+      - "8080:8080"
+    env_file:
+      - .env
+    environment:
+      - MONGO_CONNECTION_STRING=mongodb://mongodb:27017
+      - MONGO_DATABASE_NAME=Coalition_0db
+      - DB_URL=jdbc:postgresql://postgres:5432/CoalitionZero
+      - DB_USER=postgres
+      - DB_PASSWORD=postgres
+    depends_on:
+      - mongodb
+      - postgres
+
+  postgres:
+    image: postgres:18-alpine
+    container_name: unstaticDB
+    ports:
+      - "5432:5432"
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=CoalitionZero
+    volumes:
+      - postgres_data:/var/lib/postgresql
+
+  redis:
+    image: redis:7-alpine
+    container_name: coalition-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+
+volumes:
+  postgres_data:
+  mongo-data:
+  redis_data:
