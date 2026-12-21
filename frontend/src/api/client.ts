@@ -1,44 +1,34 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import {getToken} from './tokenStore';
+import {API_URL} from '../config/server';
 
-const API_URL = 'http://10.0.2.2:8080/api';
+export class ApiError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
 
-export type AuthResponse = {
-  token: string;
-  userId: string;
-  username: string;
-};
-
-export const loginUser = async (username: string, password: string): Promise<AuthResponse> => {
-  const response = await fetch(`${API_URL}/login`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ username, password }),
-  });
-
-  if (!response.ok) {
-    if (response.status === 401) {
-      throw new Error('Неверный логин или пароль');
-    }
-    throw new Error('Ошибка сервера');
-  }
-
-  const data = await response.json();
-
-  // Сохраняем токен в память телефона
-  await AsyncStorage.setItem('jwt_token', data.token);
-  await AsyncStorage.setItem('user', JSON.stringify(data.user));
-
-  return data;
-};
-
-export const getToken = async () => {
-  return await AsyncStorage.getItem('jwt_token');
-};
-
-// Функция для выхода
-export const logoutUser = async () => {
-  await AsyncStorage.removeItem('jwt_token');
-  await AsyncStorage.removeItem('user_id');
-};
+export async function request<T>(path: string, method = 'GET', body?: unknown, auth = true): Promise<T> {
+  const token = auth ? await getToken() : null;
+  if (auth && !token) throw new ApiError(401, 'Войдите в аккаунт');
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  try {
+    const response = await fetch(`${API_URL}${path}`, {
+      method,
+      headers: {
+        Accept: 'application/json',
+        ...(token ? {Authorization: `Bearer ${token}`} : {}),
+        ...(body === undefined ? {} : {'Content-Type': 'application/json'}),
+      },
+      ...(body === undefined ? {} : {body: JSON.stringify(body)}),
+      signal: controller.signal,
+    });
+    const text = await response.text();
+    let data: any;
+    try { data = text ? JSON.parse(text) : undefined; } catch { data = undefined; }
+    if (!response.ok) throw new ApiError(response.status, data?.error || text || `HTTP ${response.status}`);
+    if (text && data === undefined) throw new ApiError(502, 'Сервер вернул неожиданный формат ответа');
+    return data as T;
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    throw new ApiError(0, controller.signal.aborted ? 'Сервер не ответил за 15 секунд' : 'Нет связи с сервером. Проверьте адрес и подключение.');
+  } finally { clearTimeout(timeout); }
+}

@@ -4,7 +4,7 @@ import Animated, { useSharedValue, useAnimatedStyle, withRepeat, withTiming, Eas
 import Sound from 'react-native-sound';
 import { globalStyles as styles, BG_WIDTH, BG_HEIGHT, SCREEN_WIDTH, SCREEN_HEIGHT } from '../theme/globalStyles';
 import { loginStyles } from '../theme/loginStyles';
-import { loginUser } from '../api/client';
+import { loginUser } from '../api/auth';
 
 interface LoginScreenProps {
   navigation: any;
